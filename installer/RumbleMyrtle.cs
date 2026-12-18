@@ -29,7 +29,7 @@ static class Program
     {
         { ".html", "text/html; charset=utf-8" }, { ".js", "text/javascript; charset=utf-8" },
         { ".css", "text/css; charset=utf-8" }, { ".svg", "image/svg+xml" }, { ".png", "image/png" },
-        { ".webmanifest", "application/manifest+json" }, { ".wasm", "application/wasm" }, { ".json", "application/json" }, { ".ico", "image/x-icon" }
+        { ".webmanifest", "application/manifest+json" }, { ".wasm", "application/wasm" }, { ".json", "application/json" }, { ".ico", "image/x-icon" }, { ".mp3", "audio/mpeg" }
     };
 
     static string AppDir { get { return Path.GetDirectoryName(Path.GetFullPath(Application.ExecutablePath)); } }
