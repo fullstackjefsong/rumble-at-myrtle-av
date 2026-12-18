@@ -7,7 +7,7 @@ import { Arsenal } from './engine/weapons';
 import { Fx } from './engine/fx';
 import { sfx } from './engine/audio';
 import { Arena } from './game/arena';
-import { Bots } from './game/bots';
+import { Bots, TAUNT_LINES } from './game/bots';
 import { Score } from './game/scoring';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -215,7 +215,7 @@ function handleBotHits(dt: number) {
       hud.kill(`${bot.name} ▸ YOU`, took ? `-$${took}` : 'NOTHING');
     }
     hud.say(bot.name, e.line);
-    sfx.say(e.line);
+    sfx.say(TAUNT_LINES.indexOf(e.line), e.id);
   }
   bots.events.length = 0;
   for (const hit of hits) {

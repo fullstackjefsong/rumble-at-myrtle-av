@@ -283,10 +283,15 @@ class Gun {
 class Knife {
   readonly vm = new THREE.Group();
   private readonly fists: THREE.Group[] = [];
+  private readonly swing = [0, 0];
   private cooldown = 0;
-  private swing = 0;
-  private dir = 1;
-  private pendingHeavy = -1;
+  private next = 0;
+  private combo = 0;
+  private sinceJab = 9;
+  private windup = -1;
+  private lunge = 0;
+  kickPitch = 0;
+  kickYaw = 0;
   private readonly raycaster = new THREE.Raycaster();
 
   constructor(private camera: THREE.PerspectiveCamera, private fx: Fx) {
@@ -307,52 +312,86 @@ class Knife {
     this.vm.position.set(0, -0.22, -0.42);
   }
 
+  /**
+   * Hold fire: Wing Chun-style chain punches (~12/s, alternating fists on the centerline) with an "a-ta-ta-ta" chant.
+   * Alt: one-inch punch — the right fist coils back trembling, then detonates forward with a shockwave.
+   */
   update(dt: number, input: Input, player: Player, targets: THREE.Object3D[], ready: boolean): ShotResult[] {
     this.cooldown -= dt;
-    this.swing = Math.max(0, this.swing - dt * 3.2);
+    this.sinceJab += dt;
+    for (let i = 0; i < 2; i++) this.swing[i] = Math.max(0, this.swing[i] - dt * 8);
+    this.lunge = Math.max(0, this.lunge - dt * 3);
+    this.kickPitch *= Math.exp(-dt * 18);
+    this.kickYaw *= Math.exp(-dt * 18);
     const out: ShotResult[] = [];
-    if (this.pendingHeavy >= 0 && (this.pendingHeavy -= dt) < 0) out.push(this.strike(player, targets, true));
-    if (ready && player.alive && this.cooldown <= 0) {
+    if (this.combo >= 6 && this.sinceJab > 0.25) sfx.kiai(false);
+    if (this.sinceJab > 0.25) this.combo = 0;
+    if (this.windup >= 0 && (this.windup -= dt) < 0) {
+      this.lunge = 1;
+      this.swing[1] = 1;
+      this.kickPitch = 0.05;
+      out.push(this.strike(player, targets, true));
+    }
+    if (ready && player.alive && this.cooldown <= 0 && this.windup < 0) {
       if (input.down('fire')) {
-        this.dir = -this.dir;
-        this.swing = 1;
-        this.cooldown = 0.38;
-        sfx.knife(false);
-        if (Math.random() < 0.3) sfx.kiai(false);
+        const i = this.next;
+        this.next ^= 1;
+        this.swing[i] = 1;
+        this.cooldown = 0.085;
+        if (this.combo++ % 6 === 0) sfx.chant(5);
+        this.sinceJab = 0;
+        sfx.jab();
+        this.kickPitch += 0.006;
+        this.kickYaw = (i ? -1 : 1) * 0.008;
+        this.streak(player, i ? 1 : -1, 1.7);
         out.push(this.strike(player, targets, false));
       } else if (input.down('alt')) {
-        // One-inch punch: short wind-up, then it connects.
-        this.swing = 1;
-        this.dir = 0;
-        this.cooldown = 1;
-        this.pendingHeavy = 0.2;
+        this.windup = 0.28;
+        this.cooldown = 0.9;
         sfx.knife(true);
         sfx.kiai(true);
       }
     }
-    const s = Math.sin(this.swing * Math.PI);
+    const coil = this.windup >= 0 ? 1 - this.windup / 0.28 : 0;
+    const shake = coil * 0.012 * Math.sin(performance.now() / 9);
     this.fists.forEach((g, i) => {
-      const active = this.dir === 0 ? i === 1 : (i === 0) === (this.dir < 0);
-      const k = active ? s : 0;
-      g.position.copy(g.userData.home).add(new THREE.Vector3(-Math.sign(g.userData.home.x) * k * 0.12, k * 0.05, -k * (this.dir === 0 ? 0.36 : 0.3)));
+      const k = Math.sin(Math.min(1, this.swing[i]) * Math.PI * 0.5);
+      const hx = g.userData.home.x as number;
+      g.position.copy(g.userData.home);
+      // Straight punch converges on the centerline; the coiled fist pulls back to the chest.
+      g.position.x += -hx * k * 0.8 + (i === 1 ? shake - coil * 0.08 : 0);
+      g.position.y += k * 0.04 + (i === 1 ? shake : 0);
+      g.position.z += -k * (i === 1 && this.lunge > 0 ? 0.6 : 0.42) + (i === 1 ? coil * 0.14 : 0);
+      g.rotation.z = (i ? 1 : -1) * (0.1 - k * 0.6);
     });
-    // Ready-stance bob.
     this.vm.position.y = -0.22 + Math.sin(performance.now() / 300) * 0.006;
+    this.vm.position.z = -0.42 - this.lunge * 0.08;
     return out;
   }
+
+  /** Speed line from beside the fist to the punch's end point. */
+  private streak(player: Player, side: number, len: number) {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+    const from = new THREE.Vector3(side * 0.12, -0.1, -0.35).applyQuaternion(q).add(this.camera.position);
+    const to = new THREE.Vector3(side * 0.02, -0.02, -len).applyQuaternion(q).add(this.camera.position);
+    this.fx.tracer(from, to, 0xfff2a8, 0.05);
+  }
+
   /** Several short rays in a small cone so melee isn't pixel-precise. */
   private strike(player: Player, targets: THREE.Object3D[], heavy: boolean): ShotResult {
     const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
     let wall: THREE.Vector3 | null = null;
+    if (heavy) for (const s of [-1, 0, 1]) this.streak(player, s * 0.6, 2.4);
     for (const [ox, oy] of [[0, 0], [0.07, 0], [-0.07, 0], [0, 0.06], [0, -0.07]]) {
       const dir = new THREE.Vector3(ox, oy, -1).applyEuler(euler).normalize();
       this.raycaster.set(this.camera.position, dir);
-      this.raycaster.far = heavy ? 2.2 : 2.4;
+      this.raycaster.far = heavy ? 2.4 : 2.2;
       const hit = this.raycaster.intersectObjects(targets, false)[0];
       const h = hit?.object.userData as Partial<Hittable> | undefined;
       if (h?.ownerId !== undefined && h.hitPart) {
         this.fx.impact(hit!.point, 0xffd400, 0.3);
-        return { ownerId: h.ownerId, part: h.hitPart, damage: heavy ? 75 : 50, weapon: 'Fists', knife: heavy ? 'heavy' : 'light' };
+        if (heavy) this.fx.boom(hit!.point, 1.4, 0xffd400, 12);
+        return { ownerId: h.ownerId, part: h.hitPart, damage: heavy ? 120 : 25, weapon: 'Fists', knife: heavy ? 'heavy' : 'light' };
       }
       if (hit && !wall) wall = hit.point;
     }
@@ -441,8 +480,8 @@ export class Arsenal {
     const g = this.gun;
     const shots = g ? g.update(dt, input, player, targets, ready) : this.knife.update(dt, input, player, targets, ready);
     for (const gun of this.guns) shots.push(...gun.explode(dt, targets));
-    player.kickPitch = g ? g.recoilPitch * CAMERA_KICK * DEG : 0;
-    player.kickYaw = g ? g.recoilYaw * CAMERA_KICK * DEG : 0;
+    player.kickPitch = g ? g.recoilPitch * CAMERA_KICK * DEG : this.knife.kickPitch;
+    player.kickYaw = g ? g.recoilYaw * CAMERA_KICK * DEG : this.knife.kickYaw;
 
     // Equip flair, t: 0 → 1. Weapons rise then get snapped into stance; fists pop up with a fighter's wobble.
     const t = 1 - this.equipT / this.equipMax;

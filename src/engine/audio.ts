@@ -171,20 +171,33 @@ export class Sfx {
     o.stop(t + dur + 0.02);
   }
 
-  /** Spoken trash talk via the OS voices (works offline). */
+  /** Spoken trash talk: pre-baked neural voice clips in public/voice/<voice>/<line>.mp3 (precached, works offline). */
   voiceOn = true;
-  say(line: string) {
-    const ss = globalThis.speechSynthesis;
-    if (!this.voiceOn || !ss || ss.speaking || ss.pending) return;
-    const u = new SpeechSynthesisUtterance(line);
-    const en = ss.getVoices().filter((v) => v.lang.startsWith('en'));
-    const male = en.filter((v) => /david|mark|guy|male|george|ryan|eric|christopher/i.test(v.name));
-    const pool = male.length ? male : en;
-    if (pool.length) u.voice = pool[(Math.random() * pool.length) | 0];
-    u.rate = 1.15 + Math.random() * 0.2;
-    u.pitch = 0.6 + Math.random() * 0.6;
-    u.volume = Math.min(1, this.volume * 1.3);
-    ss.speak(u);
+  static readonly VOICES = 5;
+  private clips = new Map<string, Promise<AudioBuffer | null>>();
+  private talkingUntil = 0;
+  say(line: number, who: number) {
+    const c = this.ctx;
+    if (!this.voiceOn || !c || line < 0 || c.currentTime < this.talkingUntil) return;
+    const key = `${who % Sfx.VOICES}/${line}`;
+    let clip = this.clips.get(key);
+    if (!clip) {
+      clip = fetch(`${import.meta.env.BASE_URL}voice/${key}.mp3`)
+        .then((r) => r.arrayBuffer())
+        .then((b) => c.decodeAudioData(b))
+        .catch(() => null);
+      this.clips.set(key, clip);
+    }
+    this.talkingUntil = c.currentTime + 0.5;
+    void clip.then((buf) => {
+      const d = buf && this.out(0, 1.4);
+      if (!d) return;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(d);
+      src.start();
+      this.talkingUntil = c.currentTime + buf.duration;
+    });
   }
   jump() {
     this.play(0.3, (d, t) => this.burst(d, t, 0.08, 500, 1, 1, 'bandpass', 900));
@@ -193,6 +206,27 @@ export class Sfx {
   /** Punch / one-inch punch whoosh. */
   knife(heavy: boolean) {
     this.play(heavy ? 0.6 : 0.45, (d, t) => this.burst(d, t + (heavy ? 0.12 : 0), heavy ? 0.2 : 0.11, 500, 1.5, 1, 'bandpass', heavy ? 3500 : 2600));
+  }
+
+  /** Chain-punch "fwip": a tight, rising air snap, slightly detuned each time. */
+  jab() {
+    const k = 0.85 + Math.random() * 0.3;
+    this.play(0.55, (d, t) => {
+      this.burst(d, t, 0.06, 1400 * k, 2.5, 1, 'bandpass', 5200 * k);
+      this.burst(d, t + 0.035, 0.015, 3800, 4, 0.5);
+    });
+  }
+
+  /** The flurry chant: "a-ta-ta-ta-ta" in quick syllables. */
+  chant(n: number) {
+    const k = 0.95 + Math.random() * 0.1;
+    this.play(0.4, (d, t) => {
+      for (let i = 0; i < n; i++) {
+        const at = t + i * 0.085, p = (700 + i * 15) * k;
+        this.burst(d, at, 0.012, 4200, 2, 0.6);
+        this.voice(d, at + 0.008, 0.06, [p, p * 1.05, p * 0.95], [[750, 800]], [[1250, 1200]], 0.7);
+      }
+    });
   }
 
   /** Classic kung fu movie impact: thump + sharp crack + slap tail. A sneak hit lands a double "pak-pak". */

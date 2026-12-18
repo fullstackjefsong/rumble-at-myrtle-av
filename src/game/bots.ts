@@ -35,6 +35,8 @@ const TAUNTS = {
   attack: ['You picked the wrong station, chump!', 'We run Myrtle!', 'Get him!', 'Ain\'t no stunt doubles here!', 'Lights out, karate man!', 'Jump him!'],
 };
 export type Taunt = keyof typeof TAUNTS;
+/** Flat line order = baked clip index (public/voice/<v>/<i>.mp3); regenerate clips if TAUNTS changes. */
+export const TAUNT_LINES: string[] = Object.values(TAUNTS).flat();
 export type BotEvent = { id: number; kind: 'snatch' | 'taunt'; line: string; amount?: number };
 
 /** Valorant "enemy highlight" options: [body, legs]. */

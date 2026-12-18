@@ -42,15 +42,15 @@ Play goes fullscreen with Keyboard Lock (Chromium) so Ctrl-combos like Ctrl+W ca
 ## Features
 
 - **Weapons:** **Nunchucks** (auto, aimed with the crosshair: each whip throws a golden chi strike; head 150 / body 40 / legs 30; right-click focuses), **Firecrackers** (3 lobbed strings per load; each bursts for area damage: 160 at the blast falling off to 35 at 4.5 m, blocked by walls, can drop several thugs at once), **Fists** (melee, fastest run speed). Switching plays a flair: nunchucks twirl and snap, fists crack knuckles.
-- **Kung fu fists:** left = alternating jabs (50), right = wind-up **one-inch punch** (75). Damage doubles from behind or on an unaware thug, so a heavy one = instant **SNEAK ATTACK**. Fist KOs heal +50 HP. Hits come with Hong Kong-movie thwacks and a "Wa-taaah!" kiai.
-- **Thugs:** retro 80s/90s NYC street crews in a rotating mix of Black, white and brown skin tones, with beanies, du-rags, caps, mohawks, shades and gold chains; 5 by default (1–20 in Settings › Match). They talk trash (spoken + subtitles; toggle in Settings › Audio).
+- **Kung fu fists:** hold left = lightning **chain-punch flurry** (~12 punches/s, 25 each, alternating fists with speed lines, an "a-ta-ta-ta" chant and a "Hwa!" finisher), right = coiled **one-inch punch** (120, shockwave + camera lurch). Damage doubles from behind or on an unaware thug, so a one-inch punch from behind = instant **SNEAK ATTACK**. Fist KOs heal +50 HP. Hits come with Hong Kong-movie thwacks and a "Wa-taaah!" kiai.
+- **Thugs:** retro 80s/90s NYC street crews in a rotating mix of Black, white and brown skin tones, with beanies, du-rags, caps, mohawks, shades and gold chains; 5 by default (1–20 in Settings › Match). They talk trash in five distinct pre-recorded neural voices (mp3s in `public/voice`, work offline) with subtitles; toggle in Settings › Audio.
   - **Peaceful (default):** they never hurt you, but they harass you, run up and **pick your pocket** (you start with $100), then bolt and hide. KO the thief to get your cash back.
   - **Attack Mode** (Settings › Match): they jump you and throw bottles, with three personalities: *aggressors* rush, *hiders* hold cover behind the el columns and peek, *patrollers* roam.
 - **Myrtle Av Station (default theme):** asphalt, Brooklyn brick, green steel el columns (real cover), the J/M/Z deck overhead with a parked J train, and the abandoned, weed-grown upper trackway. Gray Box, Desert, Neon, Arctic, Jungle and Random are still in Settings › Video.
 - **Stealth:** running footsteps (14 m), landings (10 m) and attacks (40 m) alert thugs. Shift-walk and crouch are silent.
 - **Randomize:** each game generates a seeded, point-symmetric map with new spawns (toggle off for the fixed Classic map).
 - **Settings:** sensitivity, scoped multiplier, invert, hold/toggle walk & crouch, key binds, full Valorant crosshair editor with profile codes, enemy highlight color, tracers, render scale, FPS, volume, trash talk, mode, attack mode, difficulty, thug count, match length.
-- **SFX:** all synthesized: nunchuck whooshes and cracks, firecracker crackle, kung fu punches, kiai, bottle smashes, pickpocket swipes, cash-register cha-ching, KO grunts. No music.
+- **SFX:** synthesized (only the thug voices are recorded clips): nunchuck whooshes and cracks, firecracker crackle, kung fu punches, kiai, bottle smashes, pickpocket swipes, cash-register cha-ching, KO grunts. No music.
 - **Title:** a "Rumble"-style 90s action poster: a red sunset behind the el, the hero mid flying kick, and a dedication to Jacky Liang.
 
 Stack: Vite + TypeScript + Three.js + Rapier (kinematic character controllers) + vite-plugin-pwa. No UI framework.
