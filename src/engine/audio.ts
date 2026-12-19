@@ -77,6 +77,15 @@ export class Sfx {
     if (first && Math.random() < 0.5) this.kiai(false);
   }
 
+  /** Thrown nunchucks: whirring whooshes out and back, then a wooden clack as they're caught. */
+  whirl(out: number) {
+    this.play(0.5, (d, t) => {
+      for (let at = 0; at < out * 2; at += 0.07) this.burst(d, t + at, 0.06, 900 + 700 * Math.sin((at / (out * 2)) * Math.PI), 2, 0.6, 'bandpass', 2400);
+      this.tone(d, t + out * 2, 0.04, 1400, 800, 0.5, 'triangle');
+      this.burst(d, t + out * 2, 0.03, 2400, 6, 0.8);
+    });
+  }
+
   /** Firecracker toss: fuse hiss and a short shout. */
   toss() {
     this.play(0.6, (d, t) => {
@@ -173,13 +182,12 @@ export class Sfx {
 
   /** Spoken trash talk: pre-baked neural voice clips in public/voice/<voice>/<line>.mp3 (precached, works offline). */
   voiceOn = true;
-  static readonly VOICES = 5;
   private clips = new Map<string, Promise<AudioBuffer | null>>();
   private talkingUntil = 0;
-  say(line: number, who: number) {
+  say(line: number, voice: number) {
     const c = this.ctx;
     if (!this.voiceOn || !c || line < 0 || c.currentTime < this.talkingUntil) return;
-    const key = `${who % Sfx.VOICES}/${line}`;
+    const key = `${voice}/${line}`;
     let clip = this.clips.get(key);
     if (!clip) {
       clip = fetch(`${import.meta.env.BASE_URL}voice/${key}.mp3`)

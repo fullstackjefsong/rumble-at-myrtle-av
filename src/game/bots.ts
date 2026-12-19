@@ -29,14 +29,28 @@ const FOV_COS = Math.cos((65 * Math.PI) / 180);
 
 export const BOT_NAMES = ['Dre', 'Vinnie', 'Hector', 'Ray-Ray', 'Paulie', 'Rico', 'Marcus', 'Big Lou', 'Tito', 'Junior', 'Sal', 'Manny', 'Lamar', 'Nicky', 'Benny', 'Joey Knuckles', 'Smalls', 'Frankie', 'Mookie', 'Izzy', 'Dante', 'Sully', 'Jay-Bird', 'Tommy Two-Tone'];
 
+export const GIRL_NAMES = ['Keisha', 'Roxy', 'Lourdes', 'Tina', 'Shanice', 'Gina', 'Yolanda', 'Dee-Dee', 'Marisol', 'Tanya'];
+
+// Written in plain spoken English so the neural voices pronounce them naturally.
 const TAUNTS = {
-  harass: ['Yo, nice pajamas!', 'Kung Fu Theater called, they want their costume back!', 'Hey Mister Jumpsuit, you lost?', 'Gimme that wallet, karate boy!', 'This ain\'t a movie, pal!', 'Your mama dresses you funny!', 'Wax on, wax off, sucker!', 'Fuggedaboutit!', 'What, you gonna kick me? Ha!', 'Nice moves. Seen better at Coney Island!'],
-  snatch: ['Yoink!', 'Thanks for the donation, sucker!', 'Lunch money\'s mine!', 'Too slow, too slow!', 'Catch me if you can!', 'Psych!'],
-  attack: ['You picked the wrong station, chump!', 'We run Myrtle!', 'Get him!', 'Ain\'t no stunt doubles here!', 'Lights out, karate man!', 'Jump him!'],
+  harass: ['Yo, nice pajamas, man!', 'Kung Fu Theater called. They want their costume back!', 'Hey, Mister Jumpsuit. You lost or what?', 'Give me that wallet, karate boy!', 'This is not a movie, pal!', 'Your mama dresses you funny!', 'Wax on, wax off, sucker!', 'Forget about it, buddy!', 'What, you gonna kick me? Ha ha!', 'Nice moves. I seen better at Coney Island!'],
+  snatch: ['Mine now!', 'Thanks for the donation, sucker!', 'Your lunch money is mine!', 'Too slow! Way too slow!', 'Catch me if you can!', 'Gotcha! Ha ha!'],
+  attack: ['You picked the wrong station, chump!', 'We run Myrtle Avenue!', 'Get him, boys!', 'No stunt doubles here, pal!', 'Lights out, karate man!', 'Jump him!'],
+};
+/** The Myrtle Queens: the female half of the crew. */
+const GIRL_TAUNTS: typeof TAUNTS = {
+  harass: ['Ooh, look at Mister Yellow Pajamas!', 'Boy, who dressed you? Your grandma?', 'Hey, movie star! The film set is that way!', 'You call that a karate pose? Please.', 'Nice jumpsuit. Very banana.', 'Talk to the hand, karate boy!', 'Whatever, loser!', 'Don\'t even look at me, honey.'],
+  snatch: ['Thanks, sweetie!', 'Mine now, honey!', 'Easy money!', 'Too slow, karate boy!', 'Ha! You didn\'t even feel it, did you?'],
+  attack: ['Get him, girls!', 'Nobody messes with the Myrtle Queens!', 'You are going down, jumpsuit!', 'Ladies, let\'s go!', 'Oh, you wanna fight me? Bring it!'],
 };
 export type Taunt = keyof typeof TAUNTS;
-/** Flat line order = baked clip index (public/voice/<v>/<i>.mp3); regenerate clips if TAUNTS changes. */
-export const TAUNT_LINES: string[] = Object.values(TAUNTS).flat();
+/** Flat line order = baked clip index (public/voice/<v>/<i>.mp3); regenerate clips if the taunts change. */
+export const TAUNT_LINES: string[] = [...Object.values(TAUNTS).flat(), ...Object.values(GIRL_TAUNTS).flat()];
+/** Two of every five thugs are women. */
+export const isFemale = (id: number) => id % 5 === 1 || id % 5 === 3;
+const femalesBelow = (id: number) => Math.floor(id / 5) * 2 + (id % 5 > 1 ? 1 : 0) + (id % 5 > 3 ? 1 : 0);
+/** Baked voice folder: 0–4 male, 5–7 female; consecutive thugs of the same sex get different voices. */
+const voiceOf = (id: number) => (isFemale(id) ? 5 + (femalesBelow(id) % 3) : (id - femalesBelow(id)) % 5);
 export type BotEvent = { id: number; kind: 'snatch' | 'taunt'; line: string; amount?: number };
 
 /** Valorant "enemy highlight" options: [body, legs]. */
@@ -83,6 +97,8 @@ class Bot {
   peek = 0;
   huntT = 0;
   readonly name: string;
+  readonly female: boolean;
+  readonly voice: number;
   readonly lastSeen = new THREE.Vector3();
   /** Peaceful mode: time until the next pickpocket run, time left fleeing, stolen cash carried. */
   snatchCd = 6 + Math.random() * 8;
@@ -93,9 +109,11 @@ class Bot {
   private readonly capy: Fighter;
 
   constructor(readonly id: number, readonly ch: Character, scene: THREE.Scene, color: [number, number], theme: Theme | null) {
-    this.name = BOT_NAMES[id % BOT_NAMES.length];
+    this.female = isFemale(id);
+    this.voice = voiceOf(id);
+    this.name = this.female ? GIRL_NAMES[femalesBelow(id) % GIRL_NAMES.length] : BOT_NAMES[(id - femalesBelow(id)) % BOT_NAMES.length];
     this.style = STYLES[id % STYLES.length];
-    this.capy = buildFighter(thugLook(id));
+    this.capy = buildFighter(thugLook(id, this.female));
     for (const [m, part] of this.capy.parts) {
       m.userData = { hitPart: part, ownerId: id } satisfies Hittable;
       this.hitboxes.push(m);
@@ -151,7 +169,7 @@ export class Bots {
   private taunt(b: Bot, kind: Taunt, force = false) {
     if (!force && b.tauntCd > 0) return;
     b.tauntCd = 5 + Math.random() * 7;
-    const lines = TAUNTS[kind];
+    const lines = (b.female ? GIRL_TAUNTS : TAUNTS)[kind];
     this.events.push({ id: b.id, kind: 'taunt', line: lines[(Math.random() * lines.length) | 0] });
   }
 
@@ -332,7 +350,7 @@ export class Bots {
           b.fleeT = 6;
           b.snatchCd = 10 + Math.random() * 10;
           b.tauntCd = 0;
-          const lines = TAUNTS.snatch;
+          const lines = (b.female ? GIRL_TAUNTS : TAUNTS).snatch;
           this.events.push({ id: b.id, kind: 'snatch', amount, line: lines[(Math.random() * lines.length) | 0] });
         } else {
           if (fd < 14) this.taunt(b, 'harass');

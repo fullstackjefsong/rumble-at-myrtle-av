@@ -55,15 +55,15 @@ const SLEEVE: Part[] = [
 ];
 
 const NUNCHUCKS: GunSpec = {
-  name: 'Nunchucks', auto: true, rate: 8, mag: 24, reload: 2, equip: 0.9, run: 5.6,
+  name: 'Nunchucks', auto: true, rate: 8, mag: Infinity, reload: 0, equip: 0.9, run: 5.6,
   dmg: { head: 150, body: 40, legs: 30 }, flail: true,
   pattern: [0, 0.2, 0.4, 0.55, 0.65, 0.7, 0.65, 0.55, 0.4, 0.3, 0.2], maxPitch: 5, base: 0, alt: 'zoom', pitch: 1,
-  model: [
-    [0.035, 0.035, 0.26, 0, 0, 0, 0x1a1a1a], [0.035, 0.035, 0.26, 0, 0.012, -0.3, 0x2a2a2a],
-    [0.012, 0.012, 0.05, 0, 0.006, -0.155, 0xaaaaaa], [0.04, 0.04, 0.02, 0, 0, -0.12, 0xffc83d], [0.04, 0.04, 0.02, 0, 0.012, -0.18, 0xffc83d],
-    ...SLEEVE,
-  ],
+  // Held stick + ferrule; the free stick and chain are rigged separately so they can whip and fly.
+  model: [[0.035, 0.035, 0.26, 0, 0, 0, 0x1a1a1a], [0.04, 0.04, 0.02, 0, 0, -0.12, 0xffc83d], ...SLEEVE],
 };
+/** Targets nearer than this get whipped; anything farther gets the boomerang throw. */
+const WHIP_RANGE = 4;
+const THROW_RANGE = 35;
 
 const FIRECRACKERS: GunSpec = {
   name: 'Firecrackers', auto: false, rate: 1.3, mag: 3, reload: 2.3, equip: 0.9, run: 5.4,
@@ -107,13 +107,28 @@ class Gun {
   private readonly muzzle = new THREE.Object3D();
   private readonly flash: THREE.Mesh;
   private readonly raycaster = new THREE.Raycaster();
-  private readonly pending: { t: number; at: THREE.Vector3 }[] = [];
+  private readonly pending: { t: number; at: THREE.Vector3; res?: ShotResult & { miss?: boolean } }[] = [];
+  /** Nunchucks rig: the free stick hangs from the chain pivot; `held` is the stick in hand. */
+  private readonly chain = new THREE.Group();
+  private readonly held = new THREE.Group();
+  private whipT = 0;
+  /** Seconds until a thrown nunchuck is back in hand. */
+  private thrown = 0;
 
   constructor(readonly spec: GunSpec, private camera: THREE.PerspectiveCamera, private fx: Fx) {
     this.ammo = spec.mag;
-    buildModel(spec.model, this.model);
+    const tip = spec.flail ? -0.14 : spec.model[1][5] - spec.model[1][2] / 2;
+    if (spec.flail) {
+      buildModel(spec.model.slice(0, 2), this.held);
+      buildModel(spec.model.slice(2), this.model);
+      const free = new THREE.Group();
+      buildModel([[0.012, 0.012, 0.06, 0, 0, -0.03, 0xaaaaaa], [0.04, 0.04, 0.02, 0, 0, -0.065, 0xffc83d], [0.035, 0.035, 0.26, 0, 0, -0.2, 0x2a2a2a]], free);
+      this.chain.add(free);
+      this.chain.position.set(0, 0.006, -0.13);
+      this.held.add(this.chain);
+      this.model.add(this.held);
+    } else buildModel(spec.model, this.model);
     this.model.scale.setScalar(0.8);
-    const tip = spec.model[1][5] - spec.model[1][2] / 2;
     this.flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), new THREE.MeshBasicMaterial({ color: 0xffe27a, depthTest: false }));
     this.flash.renderOrder = 1000;
     this.flash.visible = false;
@@ -126,6 +141,7 @@ class Gun {
   reset() {
     this.ammo = this.spec.mag;
     this.pending.length = 0;
+    this.thrown = this.whipT = 0;
     this.reloading = this.burst = this.shotIndex = this.recoilPitch = this.recoilYaw = 0;
     this.ads = false;
   }
@@ -142,7 +158,7 @@ class Gun {
   }
 
   startReload() {
-    if (this.reloading > 0 || this.ammo === this.spec.mag) return;
+    if (this.reloading > 0 || this.ammo === this.spec.mag || !Number.isFinite(this.spec.mag)) return;
     this.reloading = this.spec.reload;
     this.burst = 0;
     sfx.reload(this.spec.reload);
@@ -175,7 +191,7 @@ class Gun {
     if (!input.down('fire')) this.emptyClicked = false;
 
     let want = ready && (this.burst > 0 || (s.auto ? input.down('fire') : input.hit('fire')));
-    while (want && player.alive && this.reloading === 0 && this.cooldown <= 0) {
+    while (want && player.alive && this.reloading === 0 && this.cooldown <= 0 && this.thrown <= 0) {
       if (this.ammo === 0) {
         if (!this.emptyClicked) sfx.empty();
         this.emptyClicked = true;
@@ -197,8 +213,19 @@ class Gun {
     this.vm.position.y -= dip;
     this.vm.position.z += this.vmKick * 0.05 * (1 - this.adsT * 0.6);
     this.vm.rotation.x = this.vmKick * 0.08 + dip * 2;
-    if (s.flail) this.model.rotation.x = -Math.sin(this.vmKick * Math.PI) * 1.3;
-    this.flash.visible = this.sinceShot < 0.035;
+    if (s.flail) {
+      // Whip: the free stick swings up over the knuckles and snaps out along the aim, then drops back to hang.
+      this.whipT = Math.max(0, this.whipT - dt * 6);
+      const p = 1 - this.whipT;
+      const sway = Math.sin(performance.now() / 260) * 0.12;
+      this.chain.rotation.x = this.whipT > 0 ? (p < 0.35 ? 2.4 * (1 - p / 0.35) : -1.35 * ((p - 0.35) / 0.65)) : -1.35 + sway;
+      const reach = this.whipT > 0 ? Math.sin(Math.min(1, p / 0.6) * Math.PI) : 0;
+      this.chain.position.z = -0.13 - reach * 0.3;
+      this.chain.scale.z = 1 + reach * 1.6;
+      this.held.rotation.set(-reach * 0.25, reach * 0.35, 0);
+      this.held.visible = this.thrown <= 0;
+    }
+    this.flash.visible = !s.flail && this.sinceShot < 0.035;
     if (this.flash.visible) this.flash.rotation.z = Math.random() * Math.PI;
     return shots;
   }
@@ -211,7 +238,7 @@ class Gun {
     const a = Math.random() * Math.PI * 2;
     const dir = new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -1).applyEuler(euler).normalize();
 
-    const range = this.spec.splash ? 60 : 300;
+    const range = this.spec.splash ? 60 : this.spec.flail ? THROW_RANGE : 300;
     this.raycaster.set(this.camera.position, dir);
     this.raycaster.far = range;
     const hit = this.raycaster.intersectObjects(targets, false)[0];
@@ -226,7 +253,7 @@ class Gun {
     if (i >= 6) this.recoilYaw += Math.sin(i * 0.55) * 0.55 * k;
     this.shotIndex += 1;
     this.sinceShot = 0;
-    this.ammo--;
+    if (Number.isFinite(this.spec.mag)) this.ammo--;
     this.vmKick = 1;
     if (this.spec.splash) {
       sfx.toss();
@@ -235,27 +262,51 @@ class Gun {
       this.pending.push({ t: this.fx.projectile(from, at, 'firecracker'), at });
       return [];
     }
-    sfx.chuck(this.shotIndex === 1);
-    this.fx.projectile(from, end, 'chi');
-    this.fx.tracer(from, end, 0xffd23f, 0.04);
 
     const h = hit?.object.userData as Partial<Hittable> | undefined;
-    if (h?.hitPart !== undefined && h.ownerId !== undefined) {
-      this.fx.impact(end, h.hitPart === 'head' ? 0xffffff : 0xff4655, 0.25);
-      return [{ ownerId: h.ownerId, part: h.hitPart, damage: this.spec.dmg[h.hitPart], weapon: this.spec.name }];
+    const res: ShotResult =
+      h?.hitPart !== undefined && h.ownerId !== undefined
+        ? { ownerId: h.ownerId, part: h.hitPart, damage: this.spec.dmg[h.hitPart], weapon: this.spec.name }
+        : { ownerId: null, part: null, damage: 0, weapon: this.spec.name };
+    if (hit && hit.distance <= WHIP_RANGE) {
+      // Close: whip the free stick straight into the target.
+      this.whipT = 1;
+      sfx.chuck(this.shotIndex === 1);
+      this.landed(res, end);
+      return [res];
     }
-    if (hit) this.fx.impact(end);
-    return [{ ownerId: null, part: null, damage: 0, weapon: this.spec.name }];
+    // Far: the nunchucks fly out spinning, strike, and boomerang back into the hand; no new throw until caught.
+    const out = this.fx.projectile(from, end, 'chuck', () => this.muzzle.getWorldPosition(new THREE.Vector3()));
+    this.thrown = out * 2;
+    sfx.whirl(out);
+    this.pending.push({ t: out, at: end, res: { ...res, ...(hit ? {} : { miss: true }) } });
+    return [];
   }
 
-  /** Detonates landed firecrackers: falloff damage to every thug in radius that isn't behind a wall. */
+  private landed(res: ShotResult, at: THREE.Vector3) {
+    if (res.ownerId !== null) this.fx.impact(at, res.part === 'head' ? 0xffffff : 0xff4655, 0.25);
+    else this.fx.impact(at);
+  }
+
+  /** Lands thrown nunchucks and detonates firecrackers: falloff damage to every thug in radius that isn't behind a wall. */
   explode(dt: number, targets: THREE.Object3D[]): ShotResult[] {
     const out: ShotResult[] = [];
     const sp = this.spec.splash;
+    this.thrown = Math.max(0, this.thrown - dt);
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const p = this.pending[i];
-      if ((p.t -= dt) > 0 || !sp) continue;
+      if ((p.t -= dt) > 0) continue;
       this.pending.splice(i, 1);
+      if (p.res) {
+        const { miss, ...res } = p.res;
+        if (!miss) {
+          this.landed(res, p.at);
+          sfx.chuck(false);
+        }
+        out.push(res);
+        continue;
+      }
+      if (!sp) continue;
       this.fx.boom(p.at, sp.r * 0.6, 0xffaa33, 18);
       sfx.crackle();
       const near = new Map<number, { d: number; c: THREE.Vector3 }>();

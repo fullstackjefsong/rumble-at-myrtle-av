@@ -12,14 +12,17 @@ const CRACKER = lambert(0xd7141a);
 const GOLD = lambert(0xffc83d);
 /** Malt-liquor brown and green glass. */
 const BOTTLES = [0x5a3412, 0x2f6b2a].map((c) => new THREE.MeshLambertMaterial({ color: c, emissive: 0x111111 }));
-export type ProjectileKind = 'chi' | 'firecracker' | 'bottle';
+export type ProjectileKind = 'chi' | 'firecracker' | 'bottle' | 'chuck';
+const STICK = lambert(0x1a1a1a);
+/** Thrown nunchucks fly out at this speed (m/s) and come back just as fast. */
+const CHUCK_SPEED = 38;
 /** Short-lived tracers, impact marks, flying ammo and puffs. */
 export class Fx {
   private items: Fading[] = [];
   private impactGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
   private ball = new THREE.SphereGeometry(1, 12, 8);
   private box = new THREE.BoxGeometry(1, 1, 1);
-  private flying: { obj: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; arc: number }[] = [];
+  private flying: { obj: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; arc: number; home?: () => THREE.Vector3 }[] = [];
 
   tracers = true;
 
@@ -38,11 +41,27 @@ export class Fx {
     this.add(mesh, life);
   }
 
-  /** Visual-only flying ammo; returns flight time in seconds. Firecrackers and bottles lob in an arc and tumble. */
-  projectile(from: THREE.Vector3, to: THREE.Vector3, kind: ProjectileKind) {
-    const lob = kind !== 'chi';
+  /**
+   * Visual-only flying ammo; returns the outbound flight time in seconds. Firecrackers and bottles lob and tumble;
+   * nunchucks spin flat like a boomerang and, given `home`, fly back to it.
+   */
+  projectile(from: THREE.Vector3, to: THREE.Vector3, kind: ProjectileKind, home?: () => THREE.Vector3) {
+    const lob = kind === 'firecracker' || kind === 'bottle';
     let obj: THREE.Mesh;
-    if (kind === 'chi') {
+    if (kind === 'chuck') {
+      // Child offsets are in the stick's scaled local space: x × 0.04 m, z × 0.3 m.
+      obj = new THREE.Mesh(this.box, STICK);
+      obj.scale.set(0.04, 0.04, 0.3);
+      const other = new THREE.Mesh(this.box, STICK);
+      other.position.set(3, 0, 0.6);
+      obj.add(other);
+      for (const [x, z] of [[0, -0.45], [3, 1.05]]) {
+        const band = new THREE.Mesh(this.box, GOLD);
+        band.position.set(x, 0, z);
+        band.scale.set(1.15, 1.15, 0.08);
+        obj.add(band);
+      }
+    } else if (kind === 'chi') {
       obj = new THREE.Mesh(this.ball, CHI);
       obj.scale.set(0.05, 0.05, 0.12);
     } else if (kind === 'firecracker') {
@@ -55,11 +74,11 @@ export class Fx {
       obj = new THREE.Mesh(this.box, BOTTLES[(Math.random() * 2) | 0]);
       obj.scale.set(0.08, 0.26, 0.08);
     }
-    const dur = Math.min(lob ? 1.2 : 0.35, from.distanceTo(to) / (lob ? 34 : 120));
+    const dur = kind === 'chuck' ? Math.max(0.08, from.distanceTo(to) / CHUCK_SPEED) : Math.min(lob ? 1.2 : 0.35, from.distanceTo(to) / (lob ? 34 : 120));
     obj.lookAt(to);
     obj.position.copy(from);
     this.scene.add(obj);
-    this.flying.push({ obj, from: from.clone(), to: to.clone(), t: 0, dur, arc: lob ? from.distanceTo(to) * 0.08 : 0 });
+    this.flying.push({ obj, from: from.clone(), to: to.clone(), t: 0, dur, arc: lob ? from.distanceTo(to) * 0.08 : 0, home });
     return dur;
   }
   /** Expanding, fading puff (firecracker blast, KO dust). */
@@ -84,6 +103,18 @@ export class Fx {
       const f = this.flying[i];
       f.t += dt;
       const u = Math.min(1, f.t / f.dur);
+      if (f.home) {
+        // Boomerang: out to the target, then curve back to the (moving) hand while spinning flat.
+        const back = Math.min(1, Math.max(0, f.t / f.dur - 1));
+        if (back > 0) f.obj.position.lerpVectors(f.to, f.home(), back).y += Math.sin(back * Math.PI) * 0.4;
+        else f.obj.position.lerpVectors(f.from, f.to, u);
+        f.obj.rotation.y += dt * 28;
+        if (back >= 1) {
+          this.scene.remove(f.obj);
+          this.flying.splice(i, 1);
+        }
+        continue;
+      }
       f.obj.position.lerpVectors(f.from, f.to, u).y += f.arc * 4 * u * (1 - u);
       if (f.arc) f.obj.rotation.x += dt * 9;
       if (u >= 1) {

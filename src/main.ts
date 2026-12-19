@@ -181,7 +181,7 @@ function handleShots(dt: number) {
     }
     score.kill();
     hud.hitmarker('kill');
-    sfx.thug(0.85 + (sh.ownerId % 4) * 0.08);
+    sfx.thug((bot.female ? 1.5 : 0.85) + (sh.ownerId % 4) * 0.08);
     fx.boom(at, 1.2, 0xd8c8a8, 10);
     let tag = sh.part === 'head' ? 'HEADSHOT' : sh.weapon.toUpperCase();
     if (sh.knife) {
@@ -215,7 +215,7 @@ function handleBotHits(dt: number) {
       hud.kill(`${bot.name} ▸ YOU`, took ? `-$${took}` : 'NOTHING');
     }
     hud.say(bot.name, e.line);
-    sfx.say(TAUNT_LINES.indexOf(e.line), e.id);
+    sfx.say(TAUNT_LINES.indexOf(e.line), bot.voice);
   }
   bots.events.length = 0;
   for (const hit of hits) {
@@ -274,7 +274,7 @@ function tick(dt: number) {
   const sp = arsenal.spreadParts(player);
   hud.update({
     hp: player.health, weapon: arsenal.name, slot: arsenal.slot, reloading: !!gun?.reloading,
-    ammo: gun ? `${gun.ammo} / ${gun.spec.mag}` : '—', cash: score.cash, kills: score.kills, deaths: score.deaths, streak: score.streak,
+    ammo: gun ? (Number.isFinite(gun.spec.mag) ? `${gun.ammo} / ${gun.spec.mag}` : '∞') : '—', cash: score.cash, kills: score.kills, deaths: score.deaths, streak: score.streak,
     time: timeLeft, fps: s.showFps ? Math.round(fps) : null, moveErr: sp.move * pxPerDeg, fireErr: sp.fire * pxPerDeg,
     xh: s.xh, ads: !!gun?.ads,
   }, dt);
